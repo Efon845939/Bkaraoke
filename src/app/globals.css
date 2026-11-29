@@ -1,100 +1,139 @@
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+  BKaraoke — "sticker sheet" theme
+  lilac #E9E1FF  page          ink    #1C0F3A  text, borders, hard shadows
+  bubble #FF3E9D love / CTA    zap    #E4FF3A  highlight, pending
+  sky   #3E6BFF  90s / focus   mint   #2BD99A  success
+*/
 @layer base {
   :root {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 25%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-    --radius: 0.5rem;
-    --chart-1: 0 0% 78%;
-    --chart-2: 0 0% 68%;
-    --chart-3: 0 0% 58%;
-    --chart-4: 0 0% 48%;
-    --chart-5: 0 0% 38%;
+    --background: 255 100% 94%;
+    --foreground: 258 59% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 258 59% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 258 59% 14%;
+    --primary: 330 100% 62%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 69 100% 61%;
+    --secondary-foreground: 258 59% 14%;
+    --muted: 255 60% 88%;
+    --muted-foreground: 258 25% 38%;
+    --accent: 69 100% 61%;
+    --accent-foreground: 258 59% 14%;
+    --destructive: 354 85% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 258 59% 14%;
+    --input: 258 59% 14%;
+    --ring: 226 100% 62%;
+    --radius: 1rem;
   }
-  .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 25%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-    --chart-1: 0 0% 78%;
-    --chart-2: 0 0% 68%;
-    --chart-3: 0 0% 58%;
-    --chart-4: 0 0% 48%;
-    --chart-5: 0 0% 38%;
-  }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-body antialiased;
+    /* faint dot grid, like a sticker backing sheet */
+    background-image: radial-gradient(hsl(258 59% 14% / 0.09) 1px, transparent 1px);
+    background-size: 18px 18px;
   }
-  h1, h2, h3, h4, h5, h6 {
-    @apply font-headline;
+  h1, h2, h3, h4 {
+    @apply font-display;
+  }
+  :focus-visible {
+    outline: 3px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #e4ff3a;
+    color: #1c0f3a;
   }
 }
 
-/* Retro input ve buton */
-.retro-input-soft {
-  @apply w-full rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-white
-         placeholder:text-white/50 outline-none transition;
-}
-.retro-input-soft:focus {
-  border-color: rgba(180,180,180,0.65);
-  box-shadow: 0 0 0 4px rgba(180,180,180,0.18), 0 0 32px rgba(200,200,200,0.25) inset;
-  transform: translateY(-1px);
-}
-.retro-btn-soft {
-  @apply inline-flex items-center justify-center rounded-2xl bg-neutral-200
-         text-black font-bold px-5 py-3 shadow transition;
-}
-.retro-btn-soft:hover { transform: translateY(-1px); background-color: white; }
+@layer components {
+  .sticker {
+    @apply rounded-[1.75rem] border-[2.5px] border-ink bg-white;
+    box-shadow: 6px 6px 0 #1c0f3a;
+  }
+  .sticker-sm {
+    @apply rounded-2xl border-2 border-ink bg-white;
+    box-shadow: 3px 3px 0 #1c0f3a;
+  }
 
-/* VHS etkileşim */
-@keyframes vhs-flick { 
-  0%,100% { filter: none; } 10% { filter: brightness(1.4) contrast(1.5); }
-  30% { filter: brightness(0.9) contrast(1.2); } 60% { filter: brightness(1.2) contrast(1.7); }
-}
-.vhs-interact:focus, .vhs-interact:active { animation: vhs-flick .45s linear; }
+  .field {
+    @apply w-full rounded-2xl border-2 border-ink bg-white px-4 py-3 text-base text-ink
+           placeholder:text-ink/45 outline-none transition-shadow;
+  }
+  .field:focus {
+    box-shadow: 0 0 0 4px #e4ff3a;
+  }
+  .field:focus-visible {
+    outline: 3px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  .field[aria-invalid="true"] {
+    @apply border-destructive;
+  }
 
-/* Arkaplan */
-body {
-  @apply bg-black text-white;
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border-[2.5px] border-ink
+           px-6 py-3 font-display text-base font-bold text-ink transition-transform
+           disabled:cursor-not-allowed disabled:opacity-60;
+    box-shadow: 4px 4px 0 #1c0f3a;
+  }
+  .btn:not(:disabled):hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0 #1c0f3a;
+  }
+  .btn:not(:disabled):active {
+    transform: translate(3px, 3px);
+    box-shadow: 1px 1px 0 #1c0f3a;
+  }
+  .btn-bubble { @apply bg-bubble text-white; }
+  .btn-zap { @apply bg-zap; }
+  .btn-sky { @apply bg-sky text-white; }
+  .btn-paper { @apply bg-white; }
+  .btn-sm { @apply px-4 py-1.5 text-sm; box-shadow: 3px 3px 0 #1c0f3a; }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-bold;
+  }
+}
+
+/* The one ambient motion on the page: the "now on the list" ticker. */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee-track {
+  animation: marquee 40s linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes spark-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(0deg); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -90%) scale(1.3) rotate(35deg); }
+}
+.click-spark {
+  position: fixed;
+  pointer-events: none;
+  font-size: 18px;
+  line-height: 1;
+  animation: spark-pop 420ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track, .click-spark { animation: none; }
+  .click-spark { display: none; }
+  .btn, .field { transition: none; }
 }

@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    ///// ORTAK YARDIMCI FONKSİYONLAR /////
+    ///// HELPERS /////
     function isSignedIn() {
       return request.auth != null;
     }
@@ -11,69 +11,103 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == studentId;
     }
 
+    // Admin = a uid listed in /roles_admin (added by hand in the console).
     function isAdmin() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid));
     }
 
-    ///// ÖĞRENCİ PROFİLLERİ /////
-    // /students/{studentId}
+    function isHttpUrl(v) {
+      return v is string && v.size() <= 2048 && v.matches('(?i)^https?://.+');
+    }
+
+    // Legacy rows store songLink as "" — keep accepting that.
+    function optionalUrl(d, k) {
+      return !(k in d) || d[k] == null || d[k] == '' || isHttpUrl(d[k]);
+    }
+
+    function validCategory(d) {
+      return !('category' in d) || d.category in ['90lar', 'sevgililer'];
+    }
+
+    function validSong(d) {
+      return d.keys().hasOnly(['studentName', 'songTitle', 'songLink', 'karaokeLink',
+                               'status', 'category', 'createdAt', 'studentId'])
+        && d.studentName is string && d.studentName.size() <= 120
+        && d.songTitle is string && d.songTitle.size() > 0 && d.songTitle.size() <= 200
+        && isHttpUrl(d.karaokeLink)
+        && optionalUrl(d, 'songLink')
+        && d.status in ['pending', 'approved', 'rejected']
+        && validCategory(d);
+    }
+
+    // Validate only the fields an update actually changes, so legacy rows
+    // with old/odd links can still be approved, rejected or recategorised.
+    function validChange(n, o) {
+      let ch = n.diff(o).affectedKeys();
+      return n.keys().hasOnly(['studentName', 'songTitle', 'songLink', 'karaokeLink',
+                               'status', 'category', 'createdAt', 'studentId'])
+        && (!('studentName' in ch) || (n.studentName is string && n.studentName.size() <= 120))
+        && (!('songTitle' in ch) || (n.songTitle is string && n.songTitle.size() > 0 && n.songTitle.size() <= 200))
+        && (!('karaokeLink' in ch) || isHttpUrl(n.karaokeLink))
+        && (!('songLink' in ch) || optionalUrl(n, 'songLink'))
+        && (!('status' in ch) || n.status in ['pending', 'approved', 'rejected'])
+        && (!('category' in ch) || validCategory(n))
+        && !('createdAt' in ch)
+        && !('studentId' in ch);
+    }
+
+    ///// STUDENT PROFILES /////
     match /students/{studentId} {
-      // Sadece kendi profilini görebilir ve düzenleyebilir.
       allow get, create, update, delete: if isOwner(studentId);
-
-      // Listeleme yasak (tüm öğrencileri çekemesin)
       allow list: if false;
     }
 
-    ///// ADMIN ROLLERİ /////
-    // /roles_admin/{adminId}
+    ///// ADMIN ROLES (console / backend only) /////
     match /roles_admin/{adminId} {
-      // Admin kendi rol dokümanını görebilir (isteğe göre kapatılabilir)
       allow get: if isAdmin();
-
-      // Listeleme ve değişiklik tamamen kapalı (sadece backend / console ile)
-      allow list: if false;
-      allow create: if false;
-      allow update: if false;
-      allow delete: if false;
+      allow list, create, update, delete: if false;
     }
 
-    ///// ŞARKI İSTEKLERİ /////
-    // /song_requests/{songRequestId}
+    ///// SONG REQUESTS /////
     match /song_requests/{songRequestId} {
+      // Public queue: everyone can read.
+      allow get, list: if true;
 
-      // Herkes listeyi görebilir (sırayı ekranda göstermek için)
-      allow get: if true;
-      allow list: if true;
-
-      // Yeni istek: sadece giriş yapmış kullanıcı ve kendi UID’sini studentId olarak yazıyorsa
+      // Students may only create *pending* requests in their own name.
+      // Admins may also create already-approved rows (bulk import).
       allow create: if isSignedIn()
-                    && request.resource.data.studentId == request.auth.uid;
+                    && request.resource.data.studentId == request.auth.uid
+                    && validSong(request.resource.data)
+                    && (request.resource.data.status == 'pending' || isAdmin());
 
-      // Güncelleme / silme:
-      // - Dokümanın sahibi
-      // - VEYA admin
-      allow update, delete: if isSignedIn()
-                            && (
-                              isOwner(resource.data.studentId)
-                              || isAdmin()
-                            );
+      // Admins can change anything (still schema-checked).
+      // The requester can only edit text/links while it is still pending,
+      // and can't approve it or move it to another owner.
+      allow update: if isSignedIn()
+                    && validChange(request.resource.data, resource.data)
+                    && (
+                      isAdmin()
+                      || (
+                        isOwner(resource.data.studentId)
+                        && resource.data.status == 'pending'
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['studentName', 'songTitle', 'songLink', 'karaokeLink', 'category'])
+                      )
+                    );
+
+      allow delete: if isSignedIn()
+                    && (isOwner(resource.data.studentId) || isAdmin());
     }
 
-    ///// DENETİM LOG KAYITLARI /////
-    // /audit_logs/{logId}
+    ///// AUDIT LOGS /////
     match /audit_logs/{logId} {
-
-      // Log oluşturma: herhangi giriş yapmış kullanıcı (istemci tarafı log basabilir)
-      allow create: if isSignedIn();
-
-      // Logları görme / listeleme: SADECE admin
+      allow create: if isSignedIn()
+                    && request.resource.data.keys().hasOnly(['action', 'songTitle', 'performedBy', 'timestamp'])
+                    && request.resource.data.action is string && request.resource.data.action.size() <= 200
+                    && request.resource.data.songTitle is string && request.resource.data.songTitle.size() <= 200;
       allow get, list: if isAdmin();
-
-      // Loglar değiştirilemez ve silinemez
-      allow update: if false;
-      allow delete: if false;
+      allow update, delete: if false;
     }
   }
 }

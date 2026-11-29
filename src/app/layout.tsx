@@ -1,12 +1,22 @@
-
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import { Bricolage_Grotesque } from 'next/font/google';
 import './globals.css';
 import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase';
 
+const bricolage = Bricolage_Grotesque({
+  subsets: ['latin', 'latin-ext'],
+  variable: '--font-bricolage',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'Karaoke Sırası',
-  description: 'Karaoke geceniz için şarkı istekleri gönderin ve yönetin.',
+  title: 'BKaraoke · şarkı sırası',
+  description: 'Karaoke gecesi için şarkını seç, sıraya gir, sahneye çık.',
+};
+
+export const viewport: Viewport = {
+  themeColor: '#E9E1FF',
 };
 
 export default function RootLayout({
@@ -15,19 +25,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="tr" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Anton&family=Roboto:wght@400;700&display=swap"
-          rel="stylesheet"
-        />
-        <link 
-          href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Archivo:wght@400;600&display=swap" 
-          rel="stylesheet"
-        />
-      </head>
+    <html lang="tr" className={bricolage.variable} suppressHydrationWarning>
       <body>
         <FirebaseClientProvider>{children}</FirebaseClientProvider>
         <Toaster />

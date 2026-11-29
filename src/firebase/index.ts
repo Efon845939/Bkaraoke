@@ -11,6 +11,12 @@ import { getFirestore } from 'firebase/firestore';
 const USE_APP_HOSTING_AUTOINIT =
   process.env.NEXT_PUBLIC_USE_FIREBASE_APP_HOSTING_AUTOINIT === 'true';
 
+/** Names of required NEXT_PUBLIC_FIREBASE_* values that are missing. */
+export function missingFirebaseConfig(): string[] {
+  const requiredKeys: (keyof typeof firebaseConfig)[] = ['apiKey', 'authDomain', 'projectId', 'appId'];
+  return requiredKeys.filter((k) => !firebaseConfig?.[k] || String(firebaseConfig[k]).trim() === '');
+}
+
 function assertConfigLooksValid() {
   // firebaseConfig içindeki kritik alanlar boşsa fallback da işe yaramaz.
   // Burada patlatıyoruz ki "no-options" yerine gerçek sebebi görelim.

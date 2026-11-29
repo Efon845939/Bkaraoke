@@ -1,45 +1,55 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 
-export const runtime = "nodejs"; // edge olmasın, garantiye al
+export const runtime = "nodejs";
 
-function getResend() {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) {
-    // Build sırasında da import edilse bile burada patlamaz,
-    // çünkü bu fonksiyon çağrılmadıkça çalışmaz.
-    throw new Error("RESEND_API_KEY is not set");
-  }
-  return new Resend(key);
+/**
+ * Sends a "new song request" email to the owner.
+ *
+ * Previously this accepted arbitrary `to`/`subject`/`html`, which let anyone
+ * on the internet send mail through the Resend key. Now:
+ *  - the recipient is fixed (OWNER_EMAIL),
+ *  - the body is built here from escaped fields,
+ *  - callers must send `x-mail-secret: $MAIL_API_SECRET`.
+ */
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 export async function POST(req: Request) {
+  const secret = process.env.MAIL_API_SECRET;
+  const to = process.env.OWNER_EMAIL;
+  const key = process.env.RESEND_API_KEY;
+  if (!secret || !to || !key) {
+    return NextResponse.json({ ok: false, error: "Mail is not configured" }, { status: 503 });
+  }
+  if (req.headers.get("x-mail-secret") !== secret) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
+  let body: any;
   try {
-    const body = await req.json();
-    const { to, subject, html } = body ?? {};
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
+  }
+  const studentName = String(body?.studentName ?? "").slice(0, 120).trim();
+  const songTitle = String(body?.songTitle ?? "").slice(0, 200).trim();
+  if (!studentName || !songTitle) {
+    return NextResponse.json({ ok: false, error: "Missing fields: studentName, songTitle" }, { status: 400 });
+  }
 
-    if (!to || !subject || !html) {
-      return NextResponse.json(
-        { ok: false, error: "Missing fields: to, subject, html" },
-        { status: 400 }
-      );
-    }
-
-    const from = process.env.RESEND_FROM || "BKaraoke <onboarding@resend.dev>";
-    const resend = getResend();
-
-    const result = await resend.emails.send({
-      from,
+  try {
+    const result = await new Resend(key).emails.send({
+      from: process.env.RESEND_FROM || "BKaraoke <onboarding@resend.dev>",
       to,
-      subject,
-      html,
+      subject: `Yeni istek: ${songTitle}`.slice(0, 200),
+      html: `<p><strong>${escapeHtml(studentName)}</strong> yeni bir şarkı istedi:</p><p>${escapeHtml(songTitle)}</p>`,
     });
-
-    return NextResponse.json({ ok: true, result });
+    return NextResponse.json({ ok: true, id: result.data?.id ?? null });
   } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || "Mail send failed" },
-      { status: 500 }
-    );
+    console.error("[mail] send failed:", err);
+    return NextResponse.json({ ok: false, error: "Mail send failed" }, { status: 500 });
   }
 }

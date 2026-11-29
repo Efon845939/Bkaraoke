@@ -3,9 +3,11 @@ import type {NextConfig} from 'next';
 const nextConfig: NextConfig = {
   /* config options here */
   typescript: {
-    ignoreBuildErrors: true,
+    // Types are clean now — fail the build if that regresses.
+    ignoreBuildErrors: false,
   },
   eslint: {
+    // No ESLint config in this repo yet.
     ignoreDuringBuilds: true,
   },
   images: {

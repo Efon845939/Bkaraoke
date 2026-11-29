@@ -14,6 +14,8 @@ export const notifyOwnerOnSongRequest = onDocumentCreated(
     if (!snap) return;
 
     const data = snap.data() as any;
+    // Bulk imports are written as already-approved; only real requests notify.
+    if (data.status !== "pending") return;
 
     const studentName = (data.studentName ?? "Biri").toString();
     const songTitle = (data.songTitle ?? "Bilinmeyen Şarkı").toString();
