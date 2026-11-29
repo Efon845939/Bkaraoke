@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/sheet";
 import {
   CATEGORIES,
+  CATEGORY_ORDER,
   categoryOf,
   createdAtMs,
   isHttpUrl,
@@ -63,15 +64,20 @@ export default function Page() {
     () => ({
       sevgililer: approved.filter((s) => categoryOf(s) === "sevgililer"),
       "90lar": approved.filter((s) => categoryOf(s) === "90lar"),
+      genz: approved.filter((s) => categoryOf(s) === "genz"),
     }),
     [approved]
   );
-  const pendingCount = useMemo(() => (songs ?? []).filter((s) => s.status === "pending").length, [songs]);
   const slow = useSlow(isLoading);
-  const ticker = useMemo(
-    () => [...approved].sort((a, b) => createdAtMs(b) - createdAtMs(a)).slice(0, 14),
-    [approved]
+  // Every approved song, newest first, scrolling right-to-left forever.
+  const ticker = useMemo(() => [...approved].sort((a, b) => createdAtMs(b) - createdAtMs(a)), [approved]);
+  // Repeat short lists so one half of the track is always wider than the screen.
+  const tickerLoop = useMemo(
+    () => (ticker.length ? Array.from({ length: Math.ceil(12 / ticker.length) }, () => ticker).flat() : []),
+    [ticker]
   );
+  // ~3.5s per item keeps the speed the same however long the list is.
+  const tickerSeconds = Math.max(30, tickerLoop.length * 3.5);
 
   useEffect(() => {
     if (isUserLoading || !auth || user) return;
@@ -162,7 +168,7 @@ export default function Page() {
 
       <main className="mx-auto grid w-full max-w-6xl gap-10 px-4 pb-16 pt-8 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-14 lg:pt-14">
         <section aria-labelledby="hero-title">
-          <div className="relative">
+          <div>
             <h1
               id="hero-title"
               className="font-display text-[clamp(4.25rem,17vw,9rem)] font-extrabold leading-[0.82] tracking-[-0.045em]"
@@ -171,26 +177,13 @@ export default function Page() {
               <br />
               senin.
             </h1>
-            <span
-              aria-hidden="true"
-              className="absolute -top-3 right-0 rotate-[8deg] rounded-2xl border-[2.5px] border-ink bg-zap px-3 py-1.5 font-display text-base font-bold shadow-[4px_4px_0_#1C0F3A] sm:right-6 sm:text-lg lg:right-0"
-            >
-              🎤 bu gece
-            </span>
           </div>
           <p className="mt-6 max-w-[34ch] text-lg leading-snug text-ink/80">
             Şarkını yaz, sıraya gir. Onaylanınca listede görünür, sıran gelince mikrofon sende.
           </p>
-          {!isLoading && !listError && (
-            <p className="mt-4">
-              <span className="chip bg-white px-3 py-1 text-sm" aria-live="polite">
-                {pendingCount > 0 ? `🔥 Sırada ${pendingCount} istek` : "✨ Sıra boş, ilk sen ol"}
-              </span>
-            </p>
-          )}
 
           <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4">
-            {(Object.keys(CATEGORIES) as Category[]).map((c) => (
+            {CATEGORY_ORDER.map((c) => (
               <SongListSheet
                 key={c}
                 category={c}
@@ -264,16 +257,12 @@ export default function Page() {
 
             <fieldset>
               <legend className="mb-2 font-bold">Hangi listeye?</legend>
-              <div className="grid grid-cols-2 gap-3">
-                {(Object.keys(CATEGORIES) as Category[]).map((c) => (
+              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                {CATEGORY_ORDER.map((c) => (
                   <label
                     key={c}
-                    className={`flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-ink px-3 py-3 font-bold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-sky ${
-                      category === c
-                        ? c === "sevgililer"
-                          ? "bg-bubble text-white shadow-[3px_3px_0_#1C0F3A]"
-                          : "bg-sky text-white shadow-[3px_3px_0_#1C0F3A]"
-                        : "bg-white hover:bg-lilac"
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-ink px-2 py-3 text-sm font-bold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-sky sm:text-base ${
+                      category === c ? `${CATEGORIES[c].tile} shadow-[3px_3px_0_#1C0F3A]` : "bg-white hover:bg-lilac"
                     }`}
                   >
                     <input
@@ -285,7 +274,7 @@ export default function Page() {
                       className="sr-only"
                     />
                     <span aria-hidden="true">{CATEGORIES[c].emoji}</span>
-                    {c === "sevgililer" ? "Aşk" : "90'lar"}
+                    {CATEGORIES[c].short}
                   </label>
                 ))}
               </div>
@@ -307,8 +296,11 @@ export default function Page() {
       {ticker.length > 0 && (
         <aside aria-label="Listeye son eklenenler" className="marquee border-y-[2.5px] border-ink bg-zap py-3">
           <div className="overflow-hidden">
-            <div className="marquee-track flex w-max gap-8 whitespace-nowrap font-display text-lg font-bold">
-              {[...ticker, ...ticker].map((s, i) => (
+            <div
+              className="marquee-track flex w-max gap-8 whitespace-nowrap font-display text-lg font-bold"
+              style={{ animationDuration: `${tickerSeconds}s` }}
+            >
+              {[...tickerLoop, ...tickerLoop].map((s, i) => (
                 <span key={`${s.id}-${i}`} aria-hidden={i >= ticker.length || undefined} className="flex items-center gap-8">
                   <span>{CATEGORIES[categoryOf(s)].emoji} {s.songTitle}</span>
                   <span aria-hidden="true">✦</span>
@@ -363,7 +355,7 @@ function SongListSheet({
 }) {
   const [q, setQ] = useState("");
   const meta = CATEGORIES[category];
-  const love = category === "sevgililer";
+  const genz = category === "genz";
   const filtered = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase("tr");
     return needle ? songs.filter((s) => s.songTitle.toLocaleLowerCase("tr").includes(needle)) : songs;
@@ -375,14 +367,14 @@ function SongListSheet({
         <button
           type="button"
           className={`sticker group flex flex-col items-start gap-2 p-4 text-left transition-transform hover:-translate-y-0.5 sm:gap-3 sm:p-5 ${
-            love ? "bg-bubble text-white" : "bg-sky text-white"
-          }`}
+            CATEGORIES[category].tile
+          } ${genz ? "col-span-2" : ""}`}
         >
           <span className="text-3xl sm:text-4xl" aria-hidden="true">{meta.emoji}</span>
           <span className="font-display text-xl font-extrabold leading-tight sm:text-2xl">{meta.label}</span>
-          <span className="hidden text-sm text-white/85 sm:block">{meta.blurb}</span>
+          <span className="hidden text-sm opacity-85 sm:block">{meta.blurb}</span>
           <span className="chip mt-auto bg-white text-ink">
-            {loading ? "yükleniyor" : `${songs.length} şarkı`}
+            {loading ? "yükleniyor" : songs.length ? `${songs.length} şarkı` : genz ? "yakında geliyor" : "0 şarkı"}
           </span>
         </button>
       </SheetTrigger>
@@ -423,7 +415,11 @@ function SongListSheet({
               </li>
             ) : filtered.length === 0 ? (
               <li className="rounded-2xl border-2 border-dashed border-ink/40 p-6 text-center text-ink/70">
-                {q ? `“${q}” bu listede yok. Formdan istek bırakabilirsin.` : "Liste şimdilik boş. İlk isteği sen bırak."}
+                {q
+                  ? `“${q}” bu listede yok. Formdan istek bırakabilirsin.`
+                  : genz
+                    ? "Gen Z listesi yakında geliyor. İstekler açık: formdan şarkını bırak, onaylanınca burada görünür."
+                    : "Liste şimdilik boş. İlk isteği sen bırak."}
               </li>
             ) : (
               filtered.map((s) => {
@@ -443,7 +439,7 @@ function SongListSheet({
                           href={karaoke}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`btn btn-sm ${love ? "btn-bubble" : "btn-sky"}`}
+                          className={`btn btn-sm ${meta.btn}`}
                         >
                           Karaoke
                         </a>

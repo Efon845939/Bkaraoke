@@ -1,7 +1,7 @@
 // Shared song types + helpers. Field names and category values match the
 // existing Firestore data — don't rename them.
 
-export type Category = "90lar" | "sevgililer";
+export type Category = "90lar" | "sevgililer" | "genz";
 export type SongStatus = "pending" | "approved" | "rejected";
 
 export type Song = {
@@ -16,14 +16,41 @@ export type Song = {
   studentId?: string;
 };
 
-export const CATEGORIES: Record<Category, { label: string; emoji: string; blurb: string }> = {
-  sevgililer: { label: "Aşk listesi", emoji: "💘", blurb: "Duygusal anlar, ortak nakaratlar." },
-  "90lar": { label: "90'lar listesi", emoji: "📼", blurb: "Annenlerin de bildiği bangerlar." },
+export const CATEGORY_ORDER: Category[] = ["sevgililer", "90lar", "genz"];
+
+export const CATEGORIES: Record<
+  Category,
+  { label: string; short: string; emoji: string; blurb: string; tile: string; btn: string }
+> = {
+  sevgililer: {
+    label: "Sevgi listesi",
+    short: "Sevgi",
+    emoji: "💘",
+    blurb: "Duygusal anlar, ortak nakaratlar.",
+    tile: "bg-bubble text-white",
+    btn: "btn-bubble",
+  },
+  "90lar": {
+    label: "90'lar listesi",
+    short: "90'lar",
+    emoji: "📼",
+    blurb: "Annenlerin de bildiği bangerlar.",
+    tile: "bg-sky text-white",
+    btn: "btn-sky",
+  },
+  genz: {
+    label: "Gen Z listesi",
+    short: "Gen Z",
+    emoji: "🫶",
+    blurb: "TikTok'ta dönen her şey.",
+    tile: "bg-mint text-ink",
+    btn: "bg-mint",
+  },
 };
 
-/** Missing category = legacy data, which always lived in the 90s list. */
+/** Missing/unknown category = legacy data, which always lived in the 90s list. */
 export function categoryOf(s: Pick<Song, "category">): Category {
-  return s.category === "sevgililer" ? "sevgililer" : "90lar";
+  return s.category === "sevgililer" || s.category === "genz" ? s.category : "90lar";
 }
 
 export function normalizeText(s: string) {
