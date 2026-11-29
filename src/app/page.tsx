@@ -71,14 +71,25 @@ export default function Page() {
   );
   const slow = useSlow(isLoading);
   // Every approved song, newest first, scrolling right-to-left forever.
-  const ticker = useMemo(() => [...approved].sort((a, b) => createdAtMs(b) - createdAtMs(a)), [approved]);
+  const ticker = useMemo(() => {
+    // Round-robin across lists (💘 📼 🫶 💘 📼 …) so every list shows up right away,
+    // instead of one list's newest batch filling the first few minutes.
+    const queues = CATEGORY_ORDER.map((c) =>
+      byCategory[c].slice().sort((a, b) => createdAtMs(b) - createdAtMs(a))
+    );
+    const out: Song[] = [];
+    for (let i = 0; queues.some((q) => i < q.length); i++) {
+      for (const q of queues) if (i < q.length) out.push(q[i]);
+    }
+    return out;
+  }, [byCategory]);
   // Repeat short lists so one half of the track is always wider than the screen.
   const tickerLoop = useMemo(
     () => (ticker.length ? Array.from({ length: Math.ceil(12 / ticker.length) }, () => ticker).flat() : []),
     [ticker]
   );
-  // ~3.5s per item keeps the speed the same however long the list is.
-  const tickerSeconds = Math.max(30, tickerLoop.length * 3.5);
+  // ~6s per item keeps the speed the same however long the list is.
+  const tickerSeconds = Math.max(30, tickerLoop.length * 6);
 
   useEffect(() => {
     if (isUserLoading || !auth || user) return;
@@ -316,7 +327,16 @@ export default function Page() {
             >
               {[...tickerLoop, ...tickerLoop].map((s, i) => (
                 <span key={`${s.id}-${i}`} aria-hidden={i >= ticker.length || undefined} className="flex items-center gap-8">
-                  <span>{CATEGORIES[categoryOf(s)].emoji} {s.songTitle}</span>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={`grid size-7 place-items-center rounded-full border-2 border-ink text-sm ${CATEGORIES[categoryOf(s)].tile}`}
+                      title={CATEGORIES[categoryOf(s)].label}
+                    >
+                      <span aria-hidden="true">{CATEGORIES[categoryOf(s)].emoji}</span>
+                      <span className="sr-only">{CATEGORIES[categoryOf(s)].label}:</span>
+                    </span>
+                    {s.songTitle}
+                  </span>
                   <span aria-hidden="true">✦</span>
                 </span>
               ))}
