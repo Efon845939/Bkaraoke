@@ -27,7 +27,7 @@ service cloud.firestore {
     }
 
     function validCategory(d) {
-      return !('category' in d) || d.category in ['90lar', 'sevgililer'];
+      return !('category' in d) || d.category in ['90lar', 'sevgililer', 'genz'];
     }
 
     function validSong(d) {

@@ -1,6 +1,6 @@
 # BKaraoke
 
-Karaoke gecesi için şarkı istek sırası. Katılımcılar şarkısını ve karaoke linkini bırakır, yöneticiler onaylar, onaylananlar **💘 Aşk** ve **📼 90'lar** listelerinde görünür.
+Karaoke gecesi için şarkı istek sırası. Katılımcılar şarkısını ve karaoke linkini bırakır, yöneticiler onaylar, onaylananlar **💘 Sevgi** ve **📼 90'lar** listelerinde görünür.
 
 - `/`: istek formu, iki liste (arama destekli) ve son eklenenler bandı
 - `/admin`: parolayla girilen panel. Bekleyen istekleri onaylama/reddetme, düzenleme, silme, toplu ekleme (sadece sahip), denetim kaydı (sadece sahip)
@@ -25,11 +25,15 @@ npm run dev                  # http://localhost:9002
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | evet | |
 | `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | hayır | |
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | hayır | |
+| `OWNER_PASSWORD` | hayır | Sahip paneli şifresi. Boşsa eski şifre geçerli |
+| `ADMIN_PASSWORD` | hayır | Yönetici paneli şifresi. Boşsa eski şifre geçerli |
 | `RESEND_API_KEY`, `OWNER_EMAIL`, `MAIL_API_SECRET` | hayır | `/api/mail` için. Üçü de yoksa endpoint 503 döner |
 
 Zorunlu değerler eksikse uygulama boş ekran yerine hangi değişkenin eksik olduğunu gösterir.
 
 ## Yönetici yetkisi (önemli)
+
+Panel şifresi sunucuda (`/api/admin-login`) kontrol edilir. Yeni şifre için Vercel → Settings → Environment Variables'a `OWNER_PASSWORD` / `ADMIN_PASSWORD` ekleyip yeniden deploy et.
 
 Paneldeki parola sadece arayüzü açar. Firestore kuralları, başkalarının isteklerini onaylamak/silmek, onaylı şarkı eklemek ve denetim kaydını okumak için **`roles_admin/{uid}`** dokümanının var olmasını ister.
 

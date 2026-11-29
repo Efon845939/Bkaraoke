@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { signInAnonymously } from "firebase/auth";
-import md5 from "crypto-js/md5";
 import {
   collection,
   doc,
@@ -43,6 +42,7 @@ import { useOwnerSongRequestToast } from "@/lib/owner-toast-notify";
 import { DEFAULT_90S_TEXT, VALENTINES_BULK_TEXT } from "@/lib/default-songs";
 import {
   CATEGORIES,
+  CATEGORY_ORDER,
   categoryOf,
   chunk,
   createdAtMs,
@@ -65,10 +65,6 @@ type AuditLog = {
   timestamp: any;
 };
 
-// md5 hashes of the two panel passwords (kept as-is so existing logins work).
-const OWNER_HASH = "0a8a46f5c4a84c9f35cf8f8a231d1936";
-const ADMIN_HASH = "bfbb9631e2d34e8875654a7402a19f1b";
-
 // Each imported song writes 2 docs (song + audit log); stay under the 500-op batch cap.
 const SONGS_PER_BATCH = 200;
 const DELETES_PER_BATCH = 450;
@@ -78,14 +74,26 @@ const TAB_ACTIVE: Record<string, string> = {
   requests: "data-[state=active]:bg-zap",
   approved_love: "data-[state=active]:bg-bubble data-[state=active]:text-white",
   approved_90s: "data-[state=active]:bg-sky data-[state=active]:text-white",
+  approved_genz: "data-[state=active]:bg-mint",
   rejected: "data-[state=active]:bg-ink data-[state=active]:text-white",
-  "bulk-add": "data-[state=active]:bg-mint",
+  "bulk-add": "data-[state=active]:bg-white",
   audit: "data-[state=active]:bg-lilac",
 };
 
 // Explicit utilities (not the .sticker component class) so tailwind-merge
 // can override shadcn's DialogContent defaults.
 const DIALOG = "rounded-[1.75rem] border-[2.5px] border-ink bg-white shadow-[6px_6px_0_#1C0F3A]";
+
+const DEFAULT_LISTS: Partial<Record<Category, readonly string[]>> = {
+  sevgililer: VALENTINES_BULK_TEXT,
+  "90lar": DEFAULT_90S_TEXT,
+};
+
+const PLACEHOLDER: Record<Category, string> = {
+  sevgililer: "Ajda Pekkan - O Benim Dünyam",
+  "90lar": "Tarkan - Şımarık",
+  genz: "Sanatçı - Şarkı adı",
+};
 
 function normalizeLine(s: string) {
   return (s || "").replace(/\r/g, "").trim();
@@ -100,7 +108,15 @@ function buildBulkText(list: readonly string[]) {
     .join("\n");
 }
 
-function AccessPanel({ onLogin, error }: { onLogin: (pw: string) => void; error: string | null }) {
+function AccessPanel({
+  onLogin,
+  error,
+  checking,
+}: {
+  onLogin: (pw: string) => void;
+  error: string | null;
+  checking: boolean;
+}) {
   const [pw, setPw] = useState("");
   return (
     <main className="grid min-h-dvh place-items-center px-4">
@@ -131,8 +147,8 @@ function AccessPanel({ onLogin, error }: { onLogin: (pw: string) => void; error:
               {error}
             </p>
           )}
-          <button type="submit" className="btn btn-bubble mt-3 w-full">
-            Giriş yap
+          <button type="submit" disabled={checking || !pw} className="btn btn-bubble mt-3 w-full">
+            {checking ? "Kontrol ediliyor…" : "Giriş yap"}
           </button>
           <Link href="/" className="mt-2 text-center text-sm font-semibold underline underline-offset-4">
             Ana sayfaya dön
@@ -151,11 +167,11 @@ export default function AdminPage() {
 
   const [role, setRole] = useState<Role | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const [rulesAdmin, setRulesAdmin] = useState<boolean | null>(null);
   const [roleCheck, setRoleCheck] = useState(0);
 
-  const [bulkText90s, setBulkText90s] = useState("");
-  const [bulkTextLove, setBulkTextLove] = useState("");
+  const [bulkText, setBulkText] = useState<Record<Category, string>>({ sevgililer: "", "90lar": "", genz: "" });
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -223,6 +239,7 @@ export default function AdminPage() {
   const pending = sorted.filter((s) => s.status === "pending");
   const approvedLove = sorted.filter((s) => s.status === "approved" && categoryOf(s) === "sevgililer");
   const approved90s = sorted.filter((s) => s.status === "approved" && categoryOf(s) === "90lar");
+  const approvedGenz = sorted.filter((s) => s.status === "approved" && categoryOf(s) === "genz");
   const rejected = sorted.filter((s) => s.status === "rejected");
 
   async function addAudit(action: string, songTitle: string) {
@@ -247,18 +264,13 @@ export default function AdminPage() {
     });
   }
 
-  async function bulkAdd(source: "manual_90s" | "manual_love" | "default_90s" | "default_love") {
+  async function bulkAdd(category: Category, useDefault = false) {
     if (busy) return;
     if (!firestore || !auth?.currentUser) return notReady();
     const uid = auth.currentUser.uid;
 
-    const category: Category = source.endsWith("love") ? "sevgililer" : "90lar";
-    const text =
-      source === "manual_90s"
-        ? bulkText90s
-        : source === "manual_love"
-          ? bulkTextLove
-          : buildBulkText(source === "default_90s" ? DEFAULT_90S_TEXT : VALENTINES_BULK_TEXT);
+    const defaults = DEFAULT_LISTS[category];
+    const text = useDefault && defaults ? buildBulkText(defaults) : bulkText[category];
 
     const lines = normalizeLine(text).split("\n").map(normalizeLine).filter(Boolean);
     if (!lines.length) {
@@ -288,7 +300,7 @@ export default function AdminPage() {
         const batch = writeBatch(firestore);
         for (const r of part) {
           batch.set(doc(collection(firestore, "song_requests")), {
-            studentName: category === "sevgililer" ? "Sistem (💘 liste)" : "Sistem (90'lar)",
+            studentName: `Sistem (${CATEGORIES[category].short})`,
             songTitle: r.title,
             songLink: r.normal || null,
             karaokeLink: r.karaoke,
@@ -311,8 +323,7 @@ export default function AdminPage() {
         title: `${ok} şarkı eklendi`,
         description: `${CATEGORIES[category].label} güncellendi.${bad ? ` Atlanan hatalı satır: ${bad}.` : ""}`,
       });
-      if (source === "manual_90s") setBulkText90s("");
-      if (source === "manual_love") setBulkTextLove("");
+      if (!useDefault) setBulkText((t) => ({ ...t, [category]: "" }));
     } catch (e: any) {
       console.error("Bulk add failed:", e);
       toast({
@@ -397,17 +408,30 @@ export default function AdminPage() {
     }
   }
 
-  function handleLogin(pw: string) {
-    const hashed = md5(pw).toString();
-    if (hashed === OWNER_HASH || hashed === ADMIN_HASH) {
-      setRole(hashed === OWNER_HASH ? "owner" : "admin");
-      setLoginError(null);
-      return;
+  async function handleLogin(pw: string) {
+    if (checking) return;
+    setChecking(true);
+    setLoginError(null);
+    try {
+      const res = await fetch("/api/admin-login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && (data?.role === "owner" || data?.role === "admin")) {
+        setRole(data.role);
+      } else {
+        setLoginError(res.status === 401 ? "Parola yanlış." : "Giriş şu an yapılamıyor. Tekrar dene.");
+      }
+    } catch {
+      setLoginError("Sunucuya ulaşılamadı. Bağlantını kontrol et.");
+    } finally {
+      setChecking(false);
     }
-    setLoginError("Parola yanlış.");
   }
 
-  if (!role) return <AccessPanel onLogin={handleLogin} error={loginError} />;
+  if (!role) return <AccessPanel onLogin={handleLogin} error={loginError} checking={checking} />;
 
   const rowProps = { canModerate, onEdit: setEditTarget, onDelete: setDeleteTarget, onStatus: setStatus };
 
@@ -470,8 +494,9 @@ export default function AdminPage() {
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <TabsList className="flex h-auto flex-wrap justify-start gap-2 bg-transparent p-0">
                 <Tab value="requests">Bekleyen ({pending.length})</Tab>
-                <Tab value="approved_love">💘 Aşk ({approvedLove.length})</Tab>
+                <Tab value="approved_love">💘 Sevgi ({approvedLove.length})</Tab>
                 <Tab value="approved_90s">📼 90&apos;lar ({approved90s.length})</Tab>
+                <Tab value="approved_genz">🫶 Gen Z ({approvedGenz.length})</Tab>
                 <Tab value="rejected">Reddedilen ({rejected.length})</Tab>
                 {isOwner && <Tab value="bulk-add">Toplu ekle</Tab>}
                 {isOwner && <Tab value="audit">Denetim</Tab>}
@@ -493,10 +518,13 @@ export default function AdminPage() {
               <SongList songs={pending} empty="Bekleyen istek yok. Herkes sahnede olmalı." {...rowProps} />
             </TabsContent>
             <TabsContent value="approved_love">
-              <SongList songs={approvedLove} empty="Aşk listesi boş. Toplu ekle sekmesinden hazır listeyi yükleyebilirsin." {...rowProps} />
+              <SongList songs={approvedLove} empty="Sevgi listesi boş. Toplu ekle sekmesinden hazır listeyi yükleyebilirsin." {...rowProps} />
             </TabsContent>
             <TabsContent value="approved_90s">
               <SongList songs={approved90s} empty="90'lar listesi boş. Toplu ekle sekmesinden hazır listeyi yükleyebilirsin." {...rowProps} />
+            </TabsContent>
+            <TabsContent value="approved_genz">
+              <SongList songs={approvedGenz} empty="Gen Z listesi boş. Gelen istekleri onayla ya da Toplu ekle sekmesinden şarkı ekle." {...rowProps} />
             </TabsContent>
             <TabsContent value="rejected">
               <SongList songs={rejected} empty="Reddedilen istek yok." {...rowProps} />
@@ -504,10 +532,8 @@ export default function AdminPage() {
 
             {isOwner && (
               <TabsContent value="bulk-add" className="grid gap-6 lg:grid-cols-2">
-                {(["sevgililer", "90lar"] as Category[]).map((c) => {
-                  const love = c === "sevgililer";
-                  const value = love ? bulkTextLove : bulkText90s;
-                  const setValue = love ? setBulkTextLove : setBulkText90s;
+                {CATEGORY_ORDER.map((c) => {
+                  const value = bulkText[c];
                   const id = `bulk-${c}`;
                   return (
                     <section key={c} className="sticker flex flex-col gap-4 p-5">
@@ -515,9 +541,11 @@ export default function AdminPage() {
                         <h2 className="text-2xl font-extrabold">
                           {CATEGORIES[c].emoji} {CATEGORIES[c].label}
                         </h2>
-                        <button type="button" className="btn btn-paper btn-sm" disabled={busy} onClick={() => setDefaultImport(c)}>
-                          <UploadCloud className="size-4" aria-hidden="true" /> Hazır listeyi yükle
-                        </button>
+                        {DEFAULT_LISTS[c] && (
+                          <button type="button" className="btn btn-paper btn-sm" disabled={busy} onClick={() => setDefaultImport(c)}>
+                            <UploadCloud className="size-4" aria-hidden="true" /> Hazır listeyi yükle
+                          </button>
+                        )}
                       </div>
                       <label htmlFor={id} className="text-sm text-ink/75">
                         Her satıra bir şarkı:{" "}
@@ -526,15 +554,15 @@ export default function AdminPage() {
                       <textarea
                         id={id}
                         value={value}
-                        onChange={(e) => setValue(e.target.value)}
-                        placeholder={love ? "Ajda Pekkan - O Benim Dünyam;https://…;https://…" : "Tarkan - Şımarık;https://…;https://…"}
+                        onChange={(e) => setBulkText((t) => ({ ...t, [c]: e.target.value }))}
+                        placeholder={`${PLACEHOLDER[c]};https://…;https://…`}
                         className="field min-h-[160px] font-mono text-xs"
                       />
                       <button
                         type="button"
-                        onClick={() => bulkAdd(love ? "manual_love" : "manual_90s")}
+                        onClick={() => bulkAdd(c)}
                         disabled={busy || !value.trim()}
-                        className={`btn self-end ${love ? "btn-bubble" : "btn-sky"}`}
+                        className={`btn self-end ${CATEGORIES[c].btn}`}
                       >
                         {busy ? "Ekleniyor…" : `${CATEGORIES[c].label}ne ekle`}
                       </button>
@@ -645,8 +673,9 @@ export default function AdminPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="sevgililer">💘 Aşk listesi</SelectItem>
+                      <SelectItem value="sevgililer">💘 Sevgi listesi</SelectItem>
                       <SelectItem value="90lar">📼 90&apos;lar listesi</SelectItem>
+                      <SelectItem value="genz">🫶 Gen Z listesi</SelectItem>
                     </SelectContent>
                   </Select>
                 </EditField>
@@ -697,7 +726,7 @@ export default function AdminPage() {
               {defaultImport && `${CATEGORIES[defaultImport].emoji} Hazır listeyi yükle`}
             </DialogTitle>
             <DialogDescription>
-              {defaultImport === "sevgililer" ? VALENTINES_BULK_TEXT.length : DEFAULT_90S_TEXT.length} şarkı{" "}
+              {defaultImport ? DEFAULT_LISTS[defaultImport]?.length ?? 0 : 0} şarkı{" "}
               {defaultImport && CATEGORIES[defaultImport].label.toLowerCase()}ne eklenecek. Mevcut şarkılar silinmez; daha
               önce yüklediysen aynı şarkılar ikinci kez eklenir.
             </DialogDescription>
@@ -709,8 +738,8 @@ export default function AdminPage() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => bulkAdd(defaultImport === "sevgililer" ? "default_love" : "default_90s")}
-              className={`btn ${defaultImport === "sevgililer" ? "btn-bubble" : "btn-sky"}`}
+              onClick={() => defaultImport && bulkAdd(defaultImport, true)}
+              className={`btn ${defaultImport ? CATEGORIES[defaultImport].btn : ""}`}
             >
               {busy ? "Yükleniyor…" : "Yükle"}
             </button>
@@ -795,8 +824,8 @@ function SongRow({ song: s, canModerate, onEdit, onDelete, onStatus }: { song: S
     <li className={`sticker-sm flex flex-col gap-4 p-4 md:flex-row md:items-center ${s.status === "rejected" ? "opacity-75" : ""}`}>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`chip text-white ${cat === "sevgililer" ? "bg-bubble" : "bg-sky"}`}>
-            {CATEGORIES[cat].emoji} {cat === "sevgililer" ? "Aşk" : "90'lar"}
+          <span className={`chip ${CATEGORIES[cat].tile}`}>
+            {CATEGORIES[cat].emoji} {CATEGORIES[cat].short}
           </span>
           {s.status === "pending" && <span className="chip bg-zap">bekliyor</span>}
           {s.status === "rejected" && <span className="chip bg-ink text-white">reddedildi</span>}
