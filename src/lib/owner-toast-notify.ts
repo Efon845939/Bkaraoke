@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import type { ToastProps } from "@/hooks/use-toast";
+import type { toast as toastFn } from "@/hooks/use-toast";
 
 /**
  * Owner panelde yeni şarkı isteği gelince toast gösterir.
@@ -12,7 +12,7 @@ import type { ToastProps } from "@/hooks/use-toast";
 export function useOwnerSongRequestToast(opts: {
   role: "admin" | "owner" | null;
   songs: Array<any> | null | undefined;
-  toast: (p: ToastProps) => void;
+  toast: typeof toastFn;
 }) {
   const { role, songs, toast } = opts;
 

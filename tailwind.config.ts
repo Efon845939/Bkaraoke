@@ -11,8 +11,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['Roboto', 'Helvetica', 'sans-serif'],
-        headline: ['Anton', '"Arial Black"', 'sans-serif'],
+        body: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+        headline: ['Unbounded', '"Arial Black"', 'sans-serif'],
         code: ['monospace'],
       },
       colors: {

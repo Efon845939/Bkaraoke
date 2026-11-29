@@ -1,45 +1,49 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 
-export const runtime = "nodejs"; // edge olmasın, garantiye al
+export const runtime = "nodejs";
 
-function getResend() {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) {
-    // Build sırasında da import edilse bile burada patlamaz,
-    // çünkü bu fonksiyon çağrılmadıkça çalışmaz.
-    throw new Error("RESEND_API_KEY is not set");
-  }
-  return new Resend(key);
+// ESKİ HALİ: `to`, `subject`, `html` doğrudan istekten alınıyordu → internetteki
+// herkes bu adrese POST atıp SİZİN Resend hesabınızdan istediği kişiye istediği
+// maili atabiliyordu (open relay / spam). Şimdi:
+//  - alıcı sadece sunucudaki OWNER_EMAIL env değişkeni
+//  - içerik sunucuda üretiliyor, kullanıcı girdisi HTML-escape ediliyor
+//  - uzunluk sınırı var
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
 export async function POST(req: Request) {
+  const key = process.env.RESEND_API_KEY;
+  const to = process.env.OWNER_EMAIL;
+  if (!key || !to) {
+    return NextResponse.json({ ok: false, error: "Mail is not configured" }, { status: 503 });
+  }
+
+  let body: any;
   try {
-    const body = await req.json();
-    const { to, subject, html } = body ?? {};
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
+  }
 
-    if (!to || !subject || !html) {
-      return NextResponse.json(
-        { ok: false, error: "Missing fields: to, subject, html" },
-        { status: 400 }
-      );
-    }
+  const studentName = String(body?.studentName ?? "").slice(0, 120).trim();
+  const songTitle = String(body?.songTitle ?? "").slice(0, 200).trim();
+  if (!songTitle) {
+    return NextResponse.json({ ok: false, error: "Missing songTitle" }, { status: 400 });
+  }
 
-    const from = process.env.RESEND_FROM || "BKaraoke <onboarding@resend.dev>";
-    const resend = getResend();
-
-    const result = await resend.emails.send({
-      from,
+  try {
+    const result = await new Resend(key).emails.send({
+      from: process.env.RESEND_FROM || "BKaraoke <onboarding@resend.dev>",
       to,
-      subject,
-      html,
+      subject: `Yeni şarkı isteği: ${songTitle}`,
+      html: `<p><strong>${escapeHtml(studentName || "Biri")}</strong> yeni bir istek gönderdi:</p><p>${escapeHtml(songTitle)}</p>`,
     });
-
-    return NextResponse.json({ ok: true, result });
+    return NextResponse.json({ ok: true, id: result.data?.id ?? null });
   } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err?.message || "Mail send failed" },
-      { status: 500 }
-    );
+    console.error("Mail send failed:", err);
+    return NextResponse.json({ ok: false, error: "Mail send failed" }, { status: 500 });
   }
 }

@@ -4,294 +4,376 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { signInAnonymously } from "firebase/auth";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { Mic2, Search, Send, Sparkles } from "lucide-react";
 
 import { useCollection, useFirebase, useMemoFirebase, useUser } from "@/firebase";
-import { MicVocal, Trophy, Heart, Disc } from "lucide-react";
-import VhsOverlay from "@/components/VHSStage";
-import { Button } from "@/components/ui/button";
+import GenZBackground from "@/components/GenZBackground";
+import { useToast } from "@/hooks/use-toast";
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
-
-type Song = {
-  id: string;
-  studentName: string;
-  songTitle: string;
-  songLink?: string | null;
-  karaokeLink: string;
-  status: "pending" | "approved" | "rejected";
-  category?: "90lar" | "sevgililer";
-  createdAt?: any;
-  studentId?: string;
-};
+  CATEGORIES,
+  DEFAULT_CATEGORY,
+  getCategory,
+  isSafeUrl,
+  titleKey,
+  type Category,
+} from "@/lib/categories";
+import type { Song } from "@/lib/types";
 
 function normalizeText(s: string) {
   return (s || "").replace(/\s+/g, " ").trim();
 }
 
-function isProbablyUrl(s: string) {
-  try {
-    new URL(s);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const MAX_LEN = 120;
 
 export default function Page() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [songTitle, setSongTitle] = useState("");
-  const [songUrl, setSongUrl] = useState("");
+  const [karaokeUrl, setKaraokeUrl] = useState("");
+  const [originalUrl, setOriginalUrl] = useState("");
+  const [category, setCategory] = useState<Category>(DEFAULT_CATEGORY);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+
+  const [activeList, setActiveList] = useState<Category>(DEFAULT_CATEGORY);
+  const [query, setQuery] = useState("");
 
   const { firestore, auth } = useFirebase();
   const { user, isUserLoading } = useUser();
+  const { toast } = useToast();
 
   const songRequestsQuery = useMemoFirebase(() => {
     if (!firestore) return null;
     return collection(firestore, "song_requests");
   }, [firestore]);
 
-  const { data: songs, isLoading } = useCollection<Song>(songRequestsQuery);
+  const { data: songs, isLoading, error: loadError } = useCollection<Song>(songRequestsQuery);
 
-  const approvedSongs90s = useMemo(() => {
-    if (!songs) return [];
-    return songs.filter((s) => s.status === "approved" && (!s.category || s.category === "90lar"));
+  // Onaylı şarkıları kategoriye göre grupla, alfabetik sırala
+  const approvedByCategory = useMemo(() => {
+    const map = new Map<Category, Song[]>();
+    for (const c of CATEGORIES) map.set(c.id, []);
+    for (const s of songs ?? []) {
+      if (s.status !== "approved") continue;
+      map.get(getCategory(s.category).id)!.push(s);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.songTitle.localeCompare(b.songTitle, "tr"));
+    }
+    return map;
   }, [songs]);
 
-  const approvedSongsLove = useMemo(() => {
-    if (!songs) return [];
-    return songs.filter((s) => s.status === "approved" && s.category === "sevgililer");
+  const visibleSongs = useMemo(() => {
+    const list = approvedByCategory.get(activeList) ?? [];
+    const q = titleKey(query);
+    if (!q) return list;
+    return list.filter((s) => titleKey(s.songTitle).includes(q));
+  }, [approvedByCategory, activeList, query]);
+
+  // Açılışta seçili liste boşsa (örn. Gen Z henüz doldurulmadıysa) ilk dolu listeye geç
+  const [autoPicked, setAutoPicked] = useState(false);
+  useEffect(() => {
+    if (autoPicked || isLoading || !songs?.length) return;
+    setAutoPicked(true);
+    if ((approvedByCategory.get(activeList)?.length ?? 0) > 0) return;
+    const firstFull = CATEGORIES.find((c) => (approvedByCategory.get(c.id)?.length ?? 0) > 0);
+    if (firstFull) setActiveList(firstFull.id);
+  }, [autoPicked, isLoading, songs, approvedByCategory, activeList]);
+
+  // Kayan yazı için birkaç şarkı adı
+  const marqueeTitles = useMemo(() => {
+    const all = (songs ?? []).filter((s) => s.status === "approved").map((s) => s.songTitle);
+    return all.length ? all.slice(0, 20) : ["şarkını seç", "mikrofonu kap", "sahne senin", "no skip"];
   }, [songs]);
 
   useEffect(() => {
-    setReady(true);
-    if (isUserLoading) return;
-    if (!auth) return;
-    if (user) return;
-
+    if (isUserLoading || !auth || user) return;
     signInAnonymously(auth).catch((e) => {
       console.error("Anonymous sign-in failed:", e);
-      setError("Kimlik doğrulama başarısız. Lütfen sayfayı yenileyin.");
+      setError("Bağlantı kurulamadı. Sayfayı yenile.");
     });
   }, [isUserLoading, user, auth]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!firestore || !auth || !user) {
-      setError("Bağlantı yok veya kimlik doğrulama başarısız. Sayfayı yenileyin.");
+    if (submitting) return;
+    if (!firestore || !user) {
+      setError("Bağlantı yok. Sayfayı yenile.");
       return;
     }
-
     setError(null);
 
     const fn = normalizeText(firstName);
     const ln = normalizeText(lastName);
     const st = normalizeText(songTitle);
-    const su = normalizeText(songUrl);
+    const ku = karaokeUrl.trim();
+    const ou = originalUrl.trim();
 
-    if (!fn || !st || !su) {
-      setError("Lütfen ad, şarkı başlığı ve URL alanlarını doldurun.");
+    if (!fn || !st || !ku) {
+      setError("Ad, şarkı ve karaoke linki zorunlu.");
       return;
     }
-    if (!isProbablyUrl(su)) {
-      setError("Geçerli bir URL girin (örn: https://...).");
+    if (fn.length + ln.length > MAX_LEN || st.length > MAX_LEN) {
+      setError("Biraz kısa tut, çok uzun oldu.");
+      return;
+    }
+    if (!isSafeUrl(ku) || (ou && !isSafeUrl(ou))) {
+      setError("Link https:// ile başlayan geçerli bir adres olmalı.");
+      return;
+    }
+
+    // Aynı şarkı zaten listede mi?
+    const key = titleKey(st);
+    const dup = (songs ?? []).find((s) => s.status !== "rejected" && titleKey(s.songTitle) === key);
+    if (dup) {
+      setError(
+        dup.status === "approved"
+          ? `"${dup.songTitle}" zaten repertuvarda, aşağıdan bulabilirsin.`
+          : `"${dup.songTitle}" için zaten bir istek var, onay bekliyor.`
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const payload = {
+      await addDoc(collection(firestore, "song_requests"), {
         studentName: normalizeText(`${fn} ${ln}`),
         songTitle: st,
-        karaokeLink: su,
-        status: "pending" as const,
+        songLink: ou || null,
+        karaokeLink: ku,
+        category,
+        status: "pending",
         createdAt: serverTimestamp(),
         studentId: user.uid,
-      };
+      });
 
-      await addDoc(collection(firestore, "song_requests"), payload);
-
-      setFirstName("");
-      setLastName("");
       setSongTitle("");
-      setSongUrl("");
-      alert("Şarkı isteğiniz başarıyla listeye eklendi. Sevgiyle söyle! 💘");
+      setKaraokeUrl("");
+      setOriginalUrl("");
+      toast({
+        title: "istek gönderildi 🎤",
+        description: "onaylanınca listede görünecek. sahneye hazırlan.",
+      });
     } catch (err: any) {
       console.error("[SUBMIT-ERROR]", err);
-      setError(`Gönderim başarısız: ${err?.message || "Bilinmeyen hata"}`);
+      setError(`Gönderilemedi: ${err?.message || "bilinmeyen hata"}`);
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (!ready) return null;
+  const active = getCategory(activeList);
 
   return (
-    <div className="min-h-screen relative overflow-hidden bg-black selection:bg-pink-500/30">
-      <header className="mx-auto mt-6 w-[min(1100px,92%)]">
-        <div className="flex flex-col items-center gap-4 rounded-3xl border border-white/10 bg-white/5 backdrop-blur-md px-4 sm:px-6 py-4 shadow-[0_0_30px_-5px_rgba(236,72,153,0.3)]">
-          <div className="flex w-full items-center justify-between">
-            <div className="flex items-center gap-4 relative">
-              <div className="relative flex items-center justify-center size-10">
-                <Heart className="absolute text-pink-600/40 fill-pink-600 blur-[2px] size-12 animate-pulse" />
-                <MicVocal className="relative z-10 text-white size-8 drop-shadow-md" />
-              </div>
-              
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight relative z-10">
-                <span className="relative inline-block">
-                    <span className="text-white relative z-10">BK</span>
-                    <Heart className="absolute -top-1 -left-2 size-10 text-rose-500/30 fill-rose-500 -rotate-12 blur-sm -z-10" />
-                </span>
-                <span className="bg-gradient-to-r from-pink-400 to-rose-600 bg-clip-text text-transparent">araoke</span>
-              </h1>
-            </div>
+    <div className="relative min-h-screen overflow-x-hidden">
+      <GenZBackground />
 
-            <Link
-              href="/admin"
-              className="rounded-full bg-white/90 hover:bg-white text-black px-5 py-2 text-sm font-bold shadow-lg shadow-pink-500/20 transition-all"
-            >
-              Yönetici
-            </Link>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
-            
-            <Sheet>
-                <SheetTrigger asChild>
-                <Button
-                    variant="outline"
-                    className="flex-1 rounded-xl bg-gradient-to-r from-pink-500/10 to-rose-500/10 border-pink-500/30 text-pink-200 hover:bg-pink-500/20 hover:text-white transition-all duration-300 h-10 px-6"
-                >
-                    <Heart className="mr-2 h-4 w-4 fill-pink-500/50" /> ❤️ Listesi
-                </Button>
-                </SheetTrigger>
-
-                <SheetContent side="bottom" className="bg-black/80 backdrop-blur-2xl border-t border-pink-500/50 text-white">
-                <SheetHeader>
-                    <SheetTitle className="text-2xl font-black text-pink-400">❤️ Sevgi Günü Repertuvarı</SheetTitle>
-                    <SheetDescription className="text-neutral-400">Kalbinin sesini dinle.</SheetDescription>
-                </SheetHeader>
-                <div className="grid gap-3 py-4 max-h-[60vh] overflow-y-auto pr-4 scrollbar-thin scrollbar-thumb-pink-600">
-                    {isLoading ? <p>Yükleniyor...</p> : approvedSongsLove.length > 0 ? (
-                    approvedSongsLove.map((s) => (
-                        <div key={s.id} className="border border-pink-500/20 rounded-2xl p-4 bg-pink-500/5 hover:bg-pink-500/10 transition-colors">
-                        <p className="font-bold text-pink-100 mb-1">{s.songTitle}</p>
-                        <div className="flex flex-col gap-1 text-sm">
-                            {s.songLink && <a href={s.songLink} target="_blank" className="text-sky-400 hover:underline">🎵 Orijinal</a>}
-                            <a href={s.karaokeLink} target="_blank" className="text-pink-400 hover:underline font-medium">🎤 Karaoke</a>
-                        </div>
-                        </div>
-                    ))
-                    ) : <p className="text-neutral-400">Bu listede henüz şarkı yok.</p>}
-                </div>
-                </SheetContent>
-            </Sheet>
-
-            <Sheet>
-                <SheetTrigger asChild>
-                <Button
-                    variant="outline"
-                    className="flex-1 rounded-xl bg-purple-500/10 border-purple-500/30 text-purple-200 hover:bg-purple-500/20 hover:text-white transition-all duration-300 h-10 px-6"
-                >
-                    <Disc className="mr-2 h-4 w-4" /> 📼 90'lar Listesi
-                </Button>
-                </SheetTrigger>
-
-                <SheetContent side="bottom" className="bg-black/80 backdrop-blur-2xl border-t border-purple-500/50 text-white">
-                <SheetHeader>
-                    <SheetTitle className="text-2xl font-black text-purple-400">📼 90'lar Efsaneleri</SheetTitle>
-                    <SheetDescription className="text-neutral-400">Eskimeyen şarkılar.</SheetDescription>
-                </SheetHeader>
-                <div className="grid gap-3 py-4 max-h-[60vh] overflow-y-auto pr-4 scrollbar-thin scrollbar-thumb-purple-600">
-                    {isLoading ? <p>Yükleniyor...</p> : approvedSongs90s.length > 0 ? (
-                    approvedSongs90s.map((s) => (
-                        <div key={s.id} className="border border-purple-500/20 rounded-2xl p-4 bg-purple-500/5 hover:bg-purple-500/10 transition-colors">
-                        <p className="font-bold text-purple-100 mb-1">{s.songTitle}</p>
-                        <div className="flex flex-col gap-1 text-sm">
-                            {s.songLink && <a href={s.songLink} target="_blank" className="text-sky-400 hover:underline">🎵 Orijinal</a>}
-                            <a href={s.karaokeLink} target="_blank" className="text-purple-400 hover:underline font-medium">🎤 Karaoke</a>
-                        </div>
-                        </div>
-                    ))
-                    ) : <p className="text-neutral-400">Bu listede henüz şarkı yok.</p>}
-                </div>
-                </SheetContent>
-            </Sheet>
-
-          </div>
-        </div>
+      {/* ÜST BAR */}
+      <header className="mx-auto flex w-[min(1100px,92%)] items-center justify-between pt-6">
+        <Link href="/" className="flex items-center gap-2">
+          <span className="grid size-10 place-items-center rounded-xl border-2 border-black bg-primary text-primary-foreground shadow-[3px_3px_0_0_#000]">
+            <Mic2 className="size-5" />
+          </span>
+          <span className="font-headline text-xl font-black tracking-tight">
+            B<span className="gz-gradient-text">karaoke</span>
+          </span>
+        </Link>
+        <Link
+          href="/admin"
+          className="rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-white/70 transition hover:border-primary hover:text-primary"
+        >
+          yönetici
+        </Link>
       </header>
 
-      <main className="w-full min-h-[calc(100vh-150px)] grid place-items-center py-8">
-        <div className="relative mx-auto w-[min(1100px,92%)] rounded-[32px] border border-white/10 bg-black/40 backdrop-blur-xl p-6 sm:p-10 shadow-2xl">
-          <div className="absolute inset-0 bg-gradient-to-tr from-pink-500/5 via-transparent to-purple-500/5 rounded-[32px] pointer-events-none" />
-          
-          <form onSubmit={onSubmit} className="flex flex-col gap-5 relative z-10">
-            <div className="text-center sm:text-left">
-                <h2 className="text-xl font-bold text-white mb-1">Şarkını Seç</h2>
-                <p className="text-sm text-white/60">
-                Sevgi Günü için özel isteğini gönder!
-                </p>
-            </div>
+      {/* HERO */}
+      <section className="mx-auto w-[min(1100px,92%)] pb-6 pt-12 text-center sm:pt-16">
+        <span className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-semibold text-primary">
+          <Sparkles className="size-3.5" /> okulun karaoke gecesi
+        </span>
+        <h1 className="mt-5 font-headline text-5xl font-black leading-[0.95] tracking-tight sm:text-7xl">
+          sahne <span className="gz-gradient-text">senin.</span>
+          <span className="gz-wiggle ml-2 inline-block">🎤</span>
+        </h1>
+        <p className="mx-auto mt-4 max-w-xl text-base text-white/60 sm:text-lg">
+          şarkını seç, isteğini bırak, sıranı bekle. utanmak yok, detone olmak serbest.
+        </p>
+      </section>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* KAYAN YAZI */}
+      <div className="relative -rotate-1 border-y-2 border-black bg-primary py-2 text-primary-foreground">
+        <div className="flex w-max gz-marquee whitespace-nowrap font-headline text-sm font-extrabold uppercase">
+          {[...marqueeTitles, ...marqueeTitles].map((t, i) => (
+            <span key={i} className="mx-4">
+              {t} <span className="mx-3">✦</span>
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <main className="mx-auto grid w-[min(1100px,92%)] gap-6 py-10 lg:grid-cols-[1fr_1.1fr]">
+        {/* İSTEK FORMU */}
+        <section className="glass p-6 sm:p-8">
+          <h2 className="font-headline text-2xl font-extrabold">şarkı iste</h2>
+          <p className="mt-1 text-sm text-white/50">listede yoksa buradan ekle, yönetici onaylasın.</p>
+
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <input
-                className="retro-input-soft vhs-interact border-pink-500/20 focus:border-pink-500/60"
-                placeholder="Adınız (örn: Gökçe)"
+                className="gz-input"
+                placeholder="adın"
+                autoComplete="given-name"
+                maxLength={60}
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
               />
               <input
-                className="retro-input-soft vhs-interact border-pink-500/20 focus:border-pink-500/60"
-                placeholder="Soyadınız (örn: Eyüboğlu)"
+                className="gz-input"
+                placeholder="soyadın"
+                autoComplete="family-name"
+                maxLength={60}
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
               />
             </div>
 
             <input
-              className="retro-input-soft vhs-interact border-pink-500/20 focus:border-pink-500/60"
-              placeholder="Yazar - Şarkı Başlığı"
+              className="gz-input"
+              placeholder="sanatçı - şarkı adı"
+              maxLength={MAX_LEN}
               value={songTitle}
               onChange={(e) => setSongTitle(e.target.value)}
             />
-
             <input
-              className="retro-input-soft vhs-interact border-pink-500/20 focus:border-pink-500/60"
-              placeholder="Şarkı URL (https://youtube/...)"
-              value={songUrl}
-              onChange={(e) => setSongUrl(e.target.value)}
+              className="gz-input"
+              type="url"
+              inputMode="url"
+              placeholder="karaoke linki (https://youtube.com/...)"
+              value={karaokeUrl}
+              onChange={(e) => setKaraokeUrl(e.target.value)}
+            />
+            <input
+              className="gz-input"
+              type="url"
+              inputMode="url"
+              placeholder="orijinal şarkı linki (opsiyonel)"
+              value={originalUrl}
+              onChange={(e) => setOriginalUrl(e.target.value)}
             />
 
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-white/40">hangi listeye?</p>
+              <div className="flex flex-wrap gap-2">
+                {CATEGORIES.map((c) => (
+                  <button
+                    type="button"
+                    key={c.id}
+                    onClick={() => setCategory(c.id)}
+                    aria-pressed={category === c.id}
+                    className={`gz-chip ${
+                      category === c.id
+                        ? `${c.ui.chip} border-black shadow-[3px_3px_0_0_#000]`
+                        : "border-white/15 text-white/70 hover:border-white/40"
+                    }`}
+                  >
+                    {c.emoji} {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {error && (
-              <div className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200 animate-in fade-in slide-in-from-top-1">
+              <div role="alert" className="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
                 {error}
               </div>
             )}
 
-            <div className="flex justify-end mt-2">
-              <button
-                type="submit"
-                disabled={submitting || isUserLoading || !user}
-                className="retro-btn-soft vhs-interact bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white border-none shadow-lg shadow-pink-900/40 w-full sm:w-auto"
-              >
-                {submitting ? "İstek Gönderiliyor..." : "İsteği Gönder 💘"}
-              </button>
-            </div>
+            <button type="submit" disabled={submitting || isUserLoading || !user} className="gz-btn mt-2 w-full sm:w-auto sm:self-end">
+              <Send className="size-4" />
+              {submitting ? "gönderiliyor..." : "isteği gönder"}
+            </button>
           </form>
-        </div>
+        </section>
+
+        {/* REPERTUVAR */}
+        <section className="glass flex flex-col p-6 sm:p-8">
+          <div className="flex items-end justify-between gap-4">
+            <div>
+              <h2 className="font-headline text-2xl font-extrabold">repertuvar</h2>
+              <p className="mt-1 text-sm text-white/50">{active.tagline}</p>
+            </div>
+            <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white/70">
+              {approvedByCategory.get(activeList)?.length ?? 0} şarkı
+            </span>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2" role="tablist">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                role="tab"
+                aria-selected={activeList === c.id}
+                onClick={() => setActiveList(c.id)}
+                className={`gz-chip ${
+                  activeList === c.id
+                    ? `${c.ui.chip} border-black shadow-[3px_3px_0_0_#000]`
+                    : "border-white/15 text-white/70 hover:border-white/40"
+                }`}
+              >
+                {c.emoji} {c.label}
+                <span className="opacity-60">{approvedByCategory.get(c.id)?.length ?? 0}</span>
+              </button>
+            ))}
+          </div>
+
+          <label className="relative mt-4 block">
+            <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-white/40" />
+            <input
+              className="gz-input pl-11"
+              placeholder="şarkı veya sanatçı ara..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+
+          <div className="gz-scroll mt-4 grid max-h-[520px] gap-2 overflow-y-auto pr-1">
+            {isLoading ? (
+              <p className="animate-pulse py-10 text-center text-white/50">yükleniyor...</p>
+            ) : loadError ? (
+              <p className="py-10 text-center text-red-300">liste yüklenemedi, sayfayı yenile.</p>
+            ) : visibleSongs.length === 0 ? (
+              <p className="py-10 text-center text-white/40">
+                {query ? "bulunamadı. formdan iste 👈" : "bu liste şimdilik boş, ilk isteği sen at."}
+              </p>
+            ) : (
+              visibleSongs.map((s) => (
+                <div key={s.id} className={`rounded-2xl border p-4 transition-colors ${active.ui.card}`}>
+                  <p className={`font-semibold ${active.ui.title}`}>{s.songTitle}</p>
+                  <div className="mt-2 flex flex-wrap gap-4 text-sm">
+                    {isSafeUrl(s.karaokeLink) && (
+                      <a
+                        href={s.karaokeLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`font-semibold hover:underline ${active.ui.link}`}
+                      >
+                        🎤 karaoke
+                      </a>
+                    )}
+                    {isSafeUrl(s.songLink) && (
+                      <a href={s.songLink!} target="_blank" rel="noopener noreferrer" className="text-white/60 hover:underline">
+                        🎵 orijinal
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
       </main>
 
-      <VhsOverlay intensity={0.08} sfxVolume={0.35} />
+      <footer className="pb-10 text-center text-xs text-white/30">made with 🎤 & zero shame</footer>
     </div>
   );
 }
