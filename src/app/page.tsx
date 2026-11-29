@@ -9,6 +9,7 @@ import { Search } from "lucide-react";
 import { useCollection, useFirebase, useMemoFirebase, useUser } from "@/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { useSlow } from "@/hooks/use-slow";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import ClickSparks from "@/components/ClickSparks";
 import {
   Sheet,
@@ -149,43 +150,48 @@ export default function Page() {
     }
   }
 
+  // Short screens: labels collapse into placeholders so the form fits without scrolling.
+  const short = useMediaQuery("(max-height: 760px)");
   const ready = !!user && !isUserLoading;
   const connecting = !ready && !error;
 
   return (
-    <div className="min-h-dvh overflow-x-clip">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 pt-5 sm:px-6">
-        <Link href="/" className="flex items-center gap-2" aria-label="BKaraoke ana sayfa">
-          <span className="grid size-10 place-items-center rounded-full border-[2.5px] border-ink bg-bubble font-display text-lg font-extrabold text-white shadow-[3px_3px_0_#1C0F3A]">
+    // One screen, no page scroll: header / content / ticker stacked in 100dvh.
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <header className="mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between px-4 py-3 sm:px-6 lg:py-4 [@media(max-height:760px)]:py-2">
+        <Link href="/" className="anim-pop flex items-center gap-2" aria-label="BKaraoke ana sayfa">
+          <span className="grid size-9 place-items-center rounded-full border-[2.5px] border-ink bg-bubble font-display text-lg font-extrabold text-white shadow-[3px_3px_0_#1C0F3A] lg:size-10">
             B
           </span>
           <span className="font-display text-xl font-extrabold tracking-tight">karaoke</span>
         </Link>
-        <Link href="/admin" className="btn btn-paper btn-sm">
+        <Link href="/admin" className="btn btn-paper btn-sm anim-pop" style={{ ["--d" as any]: "80ms" }}>
           Yönetici
         </Link>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl gap-10 px-4 pb-16 pt-8 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-14 lg:pt-14">
-        <section aria-labelledby="hero-title">
-          <div>
-            <h1
-              id="hero-title"
-              className="font-display text-[clamp(4.25rem,17vw,9rem)] font-extrabold leading-[0.82] tracking-[-0.045em]"
-            >
-              Sahne
-              <br />
-              senin.
-            </h1>
-          </div>
-          <p className="mt-6 max-w-[34ch] text-lg leading-snug text-ink/80">
+      <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-3 px-4 pb-3 sm:px-6 lg:grid lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12 lg:pb-6">
+        <section aria-labelledby="hero-title" className="shrink-0 lg:flex lg:max-h-full lg:flex-col lg:justify-center">
+          <h1
+            id="hero-title"
+            className="font-display text-[clamp(2.5rem,11vw,3.5rem)] font-extrabold leading-[0.85] tracking-[-0.045em] lg:text-[min(15vh,8.5rem)]"
+          >
+            <span className="anim-rise inline-block" style={{ ["--d" as any]: "120ms" }}>Sahne</span>{" "}
+            <br className="hidden lg:block" />
+            <span className="anim-rise inline-block" style={{ ["--d" as any]: "220ms" }}>senin.</span>
+          </h1>
+          <p
+            className="anim-rise mt-4 hidden max-w-[34ch] text-lg leading-snug text-ink/80 lg:block"
+            style={{ ["--d" as any]: "320ms" }}
+          >
             Şarkını yaz, sıraya gir. Onaylanınca listede görünür, sıran gelince mikrofon sende.
           </p>
 
-          <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4">
-            {CATEGORY_ORDER.map((c) => (
+          <div className="mt-3 grid grid-cols-3 gap-2.5 sm:gap-3 lg:mt-[4vh] lg:gap-4">
+            {CATEGORY_ORDER.map((c, i) => (
               <SongListSheet
                 key={c}
+                index={i}
                 category={c}
                 songs={byCategory[c]}
                 loading={isLoading}
@@ -196,21 +202,25 @@ export default function Page() {
           </div>
         </section>
 
-        <section aria-labelledby="form-title" className="sticker p-5 sm:p-7 lg:mt-4">
-          <h2 id="form-title" className="text-3xl font-extrabold tracking-tight">
+        <section
+          aria-labelledby="form-title"
+          className="sticker anim-slide-in flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6 lg:max-h-full lg:flex-none"
+          style={{ ["--d" as any]: "300ms" }}
+        >
+          <h2 id="form-title" className="text-2xl font-extrabold tracking-tight lg:text-3xl [@media(max-height:760px)]:sr-only">
             İstek bırak
           </h2>
-          <p className="mt-1 text-ink/70">Bir dakikanı alır. Yöneticiler onaylayınca listeye düşer.</p>
+          <p className="mt-0.5 hidden text-ink/70 sm:block [@media(max-height:760px)]:hidden">Yöneticiler onaylayınca listeye düşer.</p>
 
-          <form onSubmit={onSubmit} noValidate className="mt-6 flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <form onSubmit={onSubmit} noValidate className="mt-3 [@media(max-height:760px)]:mt-0 flex flex-col gap-2.5 lg:mt-5 lg:gap-3.5">
+            <div className="grid grid-cols-2 gap-2.5 lg:gap-3.5">
               <Field id="firstName" label="Adın" invalid={invalid.firstName}>
                 <input
                   id="firstName"
-                  className="field"
+                  className="field py-2.5"
                   maxLength={60}
                   autoComplete="given-name"
-                  placeholder="Gökçe"
+                  placeholder={short ? "Adın" : "Gökçe"}
                   value={firstName}
                   aria-invalid={invalid.firstName || undefined}
                   onChange={(e) => setFirstName(e.target.value)}
@@ -219,10 +229,10 @@ export default function Page() {
               <Field id="lastName" label="Soyadın" hint="isteğe bağlı">
                 <input
                   id="lastName"
-                  className="field"
+                  className="field py-2.5"
                   maxLength={60}
                   autoComplete="family-name"
-                  placeholder="Eyüboğlu"
+                  placeholder={short ? "Soyadın" : "Eyüboğlu"}
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                 />
@@ -232,9 +242,9 @@ export default function Page() {
             <Field id="songTitle" label="Şarkı" invalid={invalid.songTitle}>
               <input
                 id="songTitle"
-                className="field"
+                className="field py-2.5"
                 maxLength={LIMITS.title}
-                placeholder="Sanatçı - Şarkı adı"
+                placeholder={short ? "Şarkı: Sanatçı - Şarkı adı" : "Sanatçı - Şarkı adı"}
                 value={songTitle}
                 aria-invalid={invalid.songTitle || undefined}
                 onChange={(e) => setSongTitle(e.target.value)}
@@ -246,9 +256,9 @@ export default function Page() {
                 id="songUrl"
                 type="url"
                 inputMode="url"
-                className="field"
+                className="field py-2.5"
                 maxLength={LIMITS.url}
-                placeholder="https://youtube.com/watch?v=…"
+                placeholder={short ? "Karaoke linki (YouTube)" : "https://youtube.com/watch?v=…"}
                 value={songUrl}
                 aria-invalid={invalid.songUrl || undefined}
                 onChange={(e) => setSongUrl(e.target.value)}
@@ -256,13 +266,13 @@ export default function Page() {
             </Field>
 
             <fieldset>
-              <legend className="mb-2 font-bold">Hangi listeye?</legend>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <legend className="mb-1.5 text-sm font-bold [@media(max-height:760px)]:sr-only">Hangi listeye?</legend>
+              <div className="grid grid-cols-3 gap-2">
                 {CATEGORY_ORDER.map((c) => (
                   <label
                     key={c}
-                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-ink px-2 py-3 text-sm font-bold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-sky sm:text-base ${
-                      category === c ? `${CATEGORIES[c].tile} shadow-[3px_3px_0_#1C0F3A]` : "bg-white hover:bg-lilac"
+                    className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-ink px-2 py-2.5 text-sm font-bold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-sky ${
+                      category === c ? `${CATEGORIES[c].tile} anim-choose shadow-[3px_3px_0_#1C0F3A]` : "bg-white hover:bg-lilac"
                     }`}
                   >
                     <input
@@ -281,24 +291,28 @@ export default function Page() {
             </fieldset>
 
             {error && (
-              <p role="alert" className="rounded-2xl border-2 border-destructive bg-destructive/10 px-4 py-3 text-sm font-semibold text-destructive">
+              <p role="alert" className="anim-rise rounded-2xl border-2 border-destructive bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">
                 {error}
               </p>
             )}
 
-            <button type="submit" disabled={submitting || !ready} className="btn btn-bubble mt-1 w-full py-4 text-lg">
+            <button type="submit" disabled={submitting || !ready} className="btn btn-bubble mt-1 w-full py-3 text-lg">
               {submitting ? "Gönderiliyor…" : connecting ? "Bağlanıyor…" : "İsteği gönder"}
             </button>
           </form>
         </section>
       </main>
 
-      {ticker.length > 0 && (
-        <aside aria-label="Listeye son eklenenler" className="marquee border-y-[2.5px] border-ink bg-zap py-3">
-          <div className="overflow-hidden">
+      <aside
+        aria-label="Listedeki şarkılar"
+        className="marquee anim-slide-up shrink-0 border-t-[2.5px] border-ink bg-zap py-2.5 lg:py-3"
+        style={{ ["--d" as any]: "500ms" }}
+      >
+        <div className="overflow-hidden">
+          {ticker.length > 0 ? (
             <div
-              className="marquee-track flex w-max gap-8 whitespace-nowrap font-display text-lg font-bold"
-              style={{ animationDuration: `${tickerSeconds}s` }}
+              className="marquee-track flex w-max gap-8 whitespace-nowrap font-display text-base font-bold lg:text-lg"
+              style={{ ["--marquee-duration" as any]: `${tickerSeconds}s` }}
             >
               {[...tickerLoop, ...tickerLoop].map((s, i) => (
                 <span key={`${s.id}-${i}`} aria-hidden={i >= ticker.length || undefined} className="flex items-center gap-8">
@@ -307,9 +321,13 @@ export default function Page() {
                 </span>
               ))}
             </div>
-          </div>
-        </aside>
-      )}
+          ) : (
+            <p className="px-4 text-center font-display text-base font-bold lg:text-lg">
+              {isLoading ? "Şarkılar yükleniyor…" : "Liste boş. İlk şarkıyı sen iste ✦"}
+            </p>
+          )}
+        </div>
+      </aside>
 
       <ClickSparks />
     </div>
@@ -330,8 +348,8 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className={`font-bold ${invalid ? "text-destructive" : ""}`}>
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className={`text-sm font-bold [@media(max-height:760px)]:sr-only ${invalid ? "text-destructive" : ""}`}>
         {label}
         {hint && <span className="ml-1.5 font-normal text-ink/55">({hint})</span>}
       </label>
@@ -341,12 +359,14 @@ function Field({
 }
 
 function SongListSheet({
+  index,
   category,
   songs,
   loading,
   failed,
   slow,
 }: {
+  index: number;
   category: Category;
   songs: Song[];
   loading: boolean;
@@ -366,15 +386,26 @@ function SongListSheet({
       <SheetTrigger asChild>
         <button
           type="button"
-          className={`sticker group flex flex-col items-start gap-2 p-4 text-left transition-transform hover:-translate-y-0.5 sm:gap-3 sm:p-5 ${
-            CATEGORIES[category].tile
-          } ${genz ? "col-span-2" : ""}`}
+          aria-label={`${meta.label} (${loading ? "yükleniyor" : `${songs.length} şarkı`})`}
+          className={`sticker anim-pop tile-hover flex flex-col items-start gap-1 p-3 text-left sm:gap-2 sm:p-4 lg:gap-2.5 lg:p-5 ${meta.tile}`}
+          style={{ ["--d" as any]: `${380 + index * 90}ms` }}
         >
-          <span className="text-3xl sm:text-4xl" aria-hidden="true">{meta.emoji}</span>
-          <span className="font-display text-xl font-extrabold leading-tight sm:text-2xl">{meta.label}</span>
-          <span className="hidden text-sm opacity-85 sm:block">{meta.blurb}</span>
-          <span className="chip mt-auto bg-white text-ink">
-            {loading ? "yükleniyor" : songs.length ? `${songs.length} şarkı` : genz ? "yakında geliyor" : "0 şarkı"}
+          <span className="anim-bob text-2xl sm:text-3xl lg:text-4xl" style={{ ["--d" as any]: `${index * 400}ms` }} aria-hidden="true">
+            {meta.emoji}
+          </span>
+          <span className="font-display text-base font-extrabold leading-tight sm:text-lg lg:text-xl">
+            <span className="sm:hidden">{meta.short}</span>
+            <span className="hidden sm:inline">{meta.label}</span>
+          </span>
+          <span className="chip mt-auto bg-white px-2 text-[11px] text-ink sm:text-xs">
+            {loading ? "…" : songs.length ? `${songs.length} şarkı` : genz ? (
+              <>
+                <span className="sm:hidden">yakında</span>
+                <span className="hidden sm:inline">yakında geliyor</span>
+              </>
+            ) : (
+              "0 şarkı"
+            )}
           </span>
         </button>
       </SheetTrigger>

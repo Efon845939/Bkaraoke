@@ -11,7 +11,6 @@ const COLORS = ["#FF3E9D", "#3E6BFF", "#1C0F3A", "#2BD99A"];
  */
 export default function ClickSparks() {
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let n = 0;
     function onDown(e: PointerEvent) {
       const el = document.createElement("span");
