@@ -11,11 +11,18 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        body: ['Roboto', 'Helvetica', 'sans-serif'],
-        headline: ['Anton', '"Arial Black"', 'sans-serif'],
-        code: ['monospace'],
+        body: ['var(--font-bricolage)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-bricolage)', 'system-ui', 'sans-serif'],
+        headline: ['var(--font-bricolage)', 'system-ui', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {
+        ink: '#1C0F3A',
+        lilac: '#E9E1FF',
+        bubble: '#FF3E9D',
+        zap: '#E4FF3A',
+        sky: '#3E6BFF',
+        mint: '#2BD99A',
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {

@@ -1,63 +1,40 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import type { ToastProps } from "@/hooks/use-toast";
+import { useEffect, useRef } from "react";
+import type { toast as toastFn } from "@/hooks/use-toast";
+import { createdAtMs, type Song } from "@/lib/songs";
 
 /**
- * Owner panelde yeni şarkı isteği gelince toast gösterir.
- * - Ücretsiz: Functions/Blaze gerekmez.
- * - Sadece owner rolündeyken çalışır.
- * - Spam önlemek için localStorage ile son gösterileni tutar.
+ * Shows a toast in the owner panel when a new *pending* request arrives.
+ *
+ * Uses a createdAt watermark rather than "last id": approving, rejecting or
+ * deleting the newest request would otherwise make an older one look new.
+ * The first snapshot only sets the watermark, so opening the panel is quiet.
  */
 export function useOwnerSongRequestToast(opts: {
   role: "admin" | "owner" | null;
-  songs: Array<any> | null | undefined;
-  toast: (p: ToastProps) => void;
+  songs: Song[] | null | undefined;
+  toast: typeof toastFn;
 }) {
   const { role, songs, toast } = opts;
-
-  const lastShownIdRef = useRef<string | null>(null);
-
-  const newest = useMemo(() => {
-    if (!songs || songs.length === 0) return null;
-
-    const withDate = songs
-      .map((s) => {
-        const dt = s?.createdAt?.toDate?.() ?? s?.createdAt ?? null;
-        const ms =
-          dt instanceof Date ? dt.getTime() : typeof dt === "number" ? dt : 0;
-        return { s, ms };
-      })
-      .sort((a, b) => b.ms - a.ms);
-
-    return withDate[0]?.s ?? null;
-  }, [songs]);
+  const watermark = useRef<number | null>(null);
 
   useEffect(() => {
-    if (role !== "owner") return;
-    if (!newest) return;
-
-    const id = newest.id ?? newest._id ?? null;
-    if (!id) return;
-
-    const key = "bkaroake:last_song_request_id";
-    const last = localStorage.getItem(key);
-
-    if (lastShownIdRef.current === null) {
-      lastShownIdRef.current = last;
+    if (role !== "owner" || !songs) return;
+    const newestMs = songs.reduce((m, s) => Math.max(m, createdAtMs(s)), 0);
+    if (watermark.current === null) {
+      watermark.current = newestMs;
+      return;
     }
-
-    if (lastShownIdRef.current === id || last === id) return;
-
-    const studentName = newest.studentName ?? "Biri";
-    const songTitle = newest.songTitle ?? "Bilinmeyen Şarkı";
-
+    const fresh = songs
+      .filter((s) => s.status === "pending" && createdAtMs(s) > watermark.current!)
+      .sort((a, b) => createdAtMs(b) - createdAtMs(a));
+    watermark.current = Math.max(watermark.current, newestMs);
+    if (!fresh.length) return;
+    const s = fresh[0];
     toast({
-      title: "Yeni İstek",
-      description: `${studentName} — ${songTitle}`,
+      title: fresh.length > 1 ? `${fresh.length} yeni istek 🎤` : "Yeni istek 🎤",
+      description: `${s.studentName} · ${s.songTitle}`,
     });
-
-    localStorage.setItem(key, id);
-    lastShownIdRef.current = id;
-  }, [role, newest, toast]);
+  }, [role, songs, toast]);
 }

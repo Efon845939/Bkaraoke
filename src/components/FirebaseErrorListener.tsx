@@ -1,39 +1,36 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { errorEmitter } from '@/firebase/error-emitter';
+import { useEffect } from 'react';
+import { errorEmitter, type WriteErrorPayload } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
+import { toast } from '@/hooks/use-toast';
 
 /**
- * An invisible component that listens for globally emitted 'permission-error' events.
- * It throws any received error to be caught by Next.js's global-error.tsx.
+ * Listens for failed background writes and shows a toast.
+ * (It used to throw during render, which replaced the whole page with the
+ * Next.js error screen after a single rejected write.)
  */
 export function FirebaseErrorListener() {
-  // Use the specific error type for the state for type safety.
-  const [error, setError] = useState<FirestorePermissionError | null>(null);
-
   useEffect(() => {
-    // The callback now expects a strongly-typed error, matching the event payload.
-    const handleError = (error: FirestorePermissionError) => {
-      // Set error in state to trigger a re-render.
-      setError(error);
+    const onPermission = (error: FirestorePermissionError) => {
+      console.error(error);
+      toast({
+        variant: 'destructive',
+        title: 'Kaydedilemedi: yetki yok',
+        description:
+          'Firestore bu işlemi reddetti. Bu cihaz yönetici olarak tanımlı değil olabilir (roles_admin).',
+      });
     };
-
-    // The typed emitter will enforce that the callback for 'permission-error'
-    // matches the expected payload type (FirestorePermissionError).
-    errorEmitter.on('permission-error', handleError);
-
-    // Unsubscribe on unmount to prevent memory leaks.
+    const onWrite = (e: WriteErrorPayload) => {
+      toast({ variant: 'destructive', title: 'Kaydedilemedi', description: e.message });
+    };
+    errorEmitter.on('permission-error', onPermission);
+    errorEmitter.on('write-error', onWrite);
     return () => {
-      errorEmitter.off('permission-error', handleError);
+      errorEmitter.off('permission-error', onPermission);
+      errorEmitter.off('write-error', onWrite);
     };
   }, []);
 
-  // On re-render, if an error exists in state, throw it.
-  if (error) {
-    throw error;
-  }
-
-  // This component renders nothing.
   return null;
 }

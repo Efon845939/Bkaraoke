@@ -1,5 +1,5 @@
 'use client';
-    
+
 import {
   setDoc,
   addDoc,
@@ -8,82 +8,49 @@ import {
   CollectionReference,
   DocumentReference,
   SetOptions,
+  FirestoreError,
 } from 'firebase/firestore';
 import { errorEmitter } from '@/firebase/error-emitter';
-import {FirestorePermissionError} from '@/firebase/errors';
+import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 
 /**
- * Initiates a setDoc operation for a document reference.
- * Does NOT await the write operation internally.
+ * Report a failed non-blocking write. Permission errors get the rich
+ * FirestorePermissionError; anything else keeps its real message so the
+ * cause (network, invalid data…) isn't hidden behind "permission denied".
  */
+function report(error: unknown, ctx: SecurityRuleContext) {
+  const code = (error as FirestoreError | undefined)?.code;
+  if (code === 'permission-denied') {
+    errorEmitter.emit('permission-error', new FirestorePermissionError(ctx));
+  } else {
+    console.error(`[firestore] ${ctx.operation} ${ctx.path} failed:`, error);
+    errorEmitter.emit('write-error', {
+      path: ctx.path,
+      operation: ctx.operation,
+      message: (error as Error)?.message ?? String(error),
+    });
+  }
+}
+
 export function setDocumentNonBlocking(docRef: DocumentReference, data: any, options: SetOptions) {
-  setDoc(docRef, data, options).catch(error => {
-    errorEmitter.emit(
-      'permission-error',
-      new FirestorePermissionError({
-        path: docRef.path,
-        operation: 'write', // or 'create'/'update' based on options
-        requestResourceData: data,
-      })
-    )
-  })
-  // Execution continues immediately
+  setDoc(docRef, data, options).catch((e) =>
+    report(e, { path: docRef.path, operation: 'write', requestResourceData: data })
+  );
 }
 
-
-/**
- * Initiates an addDoc operation for a collection reference.
- * Does NOT await the write operation internally.
- * Returns the Promise for the new doc ref, but typically not awaited by caller.
- */
 export function addDocumentNonBlocking(colRef: CollectionReference, data: any) {
-  const promise = addDoc(colRef, data)
-    .catch(error => {
-      errorEmitter.emit(
-        'permission-error',
-        new FirestorePermissionError({
-          path: colRef.path,
-          operation: 'create',
-          requestResourceData: data,
-        })
-      )
-    });
-  return promise;
+  return addDoc(colRef, data).catch((e) => {
+    report(e, { path: colRef.path, operation: 'create', requestResourceData: data });
+    throw e;
+  });
 }
 
-
-/**
- * Initiates an updateDoc operation for a document reference.
- * Does NOT await the write operation internally.
- */
 export function updateDocumentNonBlocking(docRef: DocumentReference, data: any) {
-  updateDoc(docRef, data)
-    .catch(error => {
-      errorEmitter.emit(
-        'permission-error',
-        new FirestorePermissionError({
-          path: docRef.path,
-          operation: 'update',
-          requestResourceData: data,
-        })
-      )
-    });
+  updateDoc(docRef, data).catch((e) =>
+    report(e, { path: docRef.path, operation: 'update', requestResourceData: data })
+  );
 }
 
-
-/**
- * Initiates a deleteDoc operation for a document reference.
- * Does NOT await the write operation internally.
- */
 export function deleteDocumentNonBlocking(docRef: DocumentReference) {
-  deleteDoc(docRef)
-    .catch(error => {
-      errorEmitter.emit(
-        'permission-error',
-        new FirestorePermissionError({
-          path: docRef.path,
-          operation: 'delete',
-        })
-      )
-    });
+  deleteDoc(docRef).catch((e) => report(e, { path: docRef.path, operation: 'delete' }));
 }
